@@ -6,6 +6,7 @@ namespace ChatSimple
 
     public partial class Form1 : Form
     {
+        private List<TcpClient> listaClientes = new List<TcpClient>();
         private TcpClient client;
         private StreamReader reader;
         private StreamWriter writer;
@@ -30,84 +31,102 @@ namespace ChatSimple
                     //esperar a que un cliente se conecte de manera asincrona
                     while (true)
                     {
-                    client = await server.AcceptTcpClientAsync();
-                    rtxtMensajes.AppendText("Cliente conectado!\n");
-                    configurarStreams();
-                    _ = RecibirMensajes();
+                        TcpClient clienteNuevo = await server.AcceptTcpClientAsync();
+                        listaClientes.Add(clienteNuevo); 
+                        rtxtMensajes.AppendText("Un nuevo usuario se ha unido!\n");
+                        configurarStreams(clienteNuevo);
+                        _ = RecibirMensajes(clienteNuevo);
                     }
                     
                 }
                 else
                 {
-                    string ip = txtIP.Text;
-                    int port = int.Parse(txtPuerto.Text);
-                    client = new TcpClient();
-                    rtxtMensajes.AppendText("Intentando conectar al servidor...\n");
-                    await client.ConnectAsync(IPAddress.Parse(ip), port);
-                    rtxtMensajes.AppendText("Conectado\n");
-                    configurarStreams();
-                    _ = RecibirMensajes();
-                }
-            }
-            catch (Exception ex)
-            {
-
-            }
-        }
-        private void configurarStreams()
-        {
-            NetworkStream Stream = client.GetStream();
-            reader = new StreamReader(Stream);
-            writer = new StreamWriter(Stream) { AutoFlush = true };
-
-        }
-        private async Task RecibirMensajes()
-        {
-            try
-            {
-                while (client != null && client.Connected)
-                {
-                    string mensaje = await reader.ReadLineAsync();
-                    if (mensaje != null)
+                    try
                     {
-                        rtxtMensajes.Invoke((MethodInvoker)delegate
-                        {
-                            rtxtMensajes.AppendText("Extraño: " + mensaje + "\n");
-                        });
+                        string ip = txtIP.Text;
+                        int port = int.Parse(txtPuerto.Text);
+                        client = new TcpClient();
+                        rtxtMensajes.AppendText("Intentando conectar al servidor...\n");
+                        await client.ConnectAsync(IPAddress.Parse(ip), port);
+                        rtxtMensajes.AppendText("¡Conectado con éxito!\n");
+                        listaClientes.Add(client);
+                        configurarStreams(client);
+                        _ = RecibirMensajes(client);
+                    }
+                    catch (Exception ex)
+                    {
+                        rtxtMensajes.AppendText("Error: " + ex.Message + "\n");
                     }
                 }
             }
             catch (Exception ex)
             {
-                rtxtMensajes.Invoke((MethodInvoker)delegate
-                {
-                    rtxtMensajes.AppendText("Cliente Desconectado\n");
-                });
 
+            }
+        }
+        private void configurarStreams(TcpClient clienteActual)
+        {
+            NetworkStream Stream = clienteActual.GetStream();
+            reader = new StreamReader(Stream);
+            writer = new StreamWriter(Stream) { AutoFlush = true };
+
+        }
+        private async Task RecibirMensajes(TcpClient clienteActual)
+        {
+            StreamReader lectorIndividual = new StreamReader(clienteActual.GetStream());
+            try
+            {
+                while (clienteActual != null && clienteActual.Connected)
+                {
+                    string mensaje = await lectorIndividual.ReadLineAsync();
+                    if (mensaje != null)
+                    {
+                        rtxtMensajes.Invoke((MethodInvoker)delegate
+                        {
+                            rtxtMensajes.AppendText("Mensaje recibido: " + mensaje + "\n");
+                        });
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                
+            }
+        }
+        private async void EnviarATodos(string mensaje)
+        {
+            foreach (TcpClient c in listaClientes)
+            {
+                if (c.Connected)
+                {
+                    StreamWriter sw = new StreamWriter(c.GetStream()) { AutoFlush = true };
+                    await sw.WriteLineAsync(mensaje);
+                }
             }
         }
 
         private async void btnEnviar_Click(object sender, EventArgs e)
         {
-            if(client!=null &&client.Connected && !string.IsNullOrWhiteSpace(txtMensaje.Text))
+            string mensaje = txtMensaje.Text;
+            foreach (TcpClient c in listaClientes.ToList())
             {
                 try
                 {
-                    string mensaje = txtMensaje.Text;
-                    await writer.WriteLineAsync(mensaje);
-                    rtxtMensajes.AppendText("Yo: " + mensaje + "\n");
-                    txtMensaje.Clear();
+                    if (c.Connected)
+                    {
+                        StreamWriter sw = new StreamWriter(c.GetStream()) { AutoFlush = true };
+                        await sw.WriteLineAsync(mensaje);
+                    }
                 }
-                catch (Exception ex)
+                catch
                 {
-
+                    listaClientes.Remove(c);
                 }
             }
-            else
-            {
-                MessageBox.Show("No estas conectado a ningun servidor o el mensaje esta vacio", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            
+
+            rtxtMensajes.AppendText("Yo: " + mensaje + "\n");
+            txtMensaje.Clear();
+
         }
         private string getIp()
         {
